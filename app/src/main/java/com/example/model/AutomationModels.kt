@@ -64,6 +64,7 @@ data class DnrQueryRedirectRule(
   val regexFilter: String,
   val resourceTypes: List<String> = emptyList(),
   val queryParams: Map<String, String> = emptyMap(),
+  val id: Int = 0,
 )
 
 data class InstalledExtension(

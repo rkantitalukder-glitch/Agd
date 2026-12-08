@@ -115,7 +115,11 @@ class AutomationViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun toggleZoom(slotIndex: Int) {
-    _zoomedTabIndex.value = if (_zoomedTabIndex.value == slotIndex) null else slotIndex
+    val next = if (_zoomedTabIndex.value == slotIndex) null else slotIndex
+    _zoomedTabIndex.value = next
+    if (next != null) {
+      extHelper.markSlotActive(next)
+    }
   }
 
   fun exitZoom() {

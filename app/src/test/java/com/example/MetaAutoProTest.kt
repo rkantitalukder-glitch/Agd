@@ -497,13 +497,63 @@ class MetaAutoProTest {
     bridge.storageClear(ext.id)
     assertEquals("{}", bridge.storageGet(ext.id, "null"))
 
-    // Verify JS shim includes upgraded Worker, Ports, storage.onChanged, and frame-aware messaging
+    // Verify JS shim includes upgraded Worker, Ports, storage.onChanged, session storage, getContexts, DNR & frame-aware messaging
     val shim = helper.buildExtensionShimJs(ext, isBackground = false, slotIndex = 0)
     assertTrue(shim.contains("sendToBackgroundWithMeta"))
     assertTrue(shim.contains("sendToTabWithFrame"))
     assertTrue(shim.contains("openPortFromPage"))
-    assertTrue(shim.contains("import"))
-    assertTrue(shim.contains("onChanged: createEventTarget(storageListeners)"))
+    assertTrue(shim.contains("storageSessionGet"))
+    assertTrue(shim.contains("getContexts"))
+    assertTrue(shim.contains("RuleActionType"))
+    assertTrue(shim.contains("onChanged: createEventTarget(localStorageListeners)"))
+
+    // Lexical ES module detector must not misclassify UMD/IIFE bundles with import.meta, strings, or comments
+    assertFalse(
+      helper.isEsModuleScript(
+        """
+        (function(){
+          // import { fake } from './a.js';
+          var msg = "export default function nope(){}";
+          var u = import.meta.url;
+          window.loadChunk = function(){ return import('./chunk.js'); };
+        })();
+        """.trimIndent()
+      )
+    )
+    assertTrue(helper.isEsModuleScript("'use strict';\nimport { solve } from './solver.js';\nsolve();"))
+    assertTrue(helper.isEsModuleScript("/* module */ export default function init() {}"))
+
+    // Active slot tracking & subframe registration
+    helper.updatePageUrl(0, "https://about.blank/")
+    helper.updatePageUrl(3, "https://auth.meta.com/verify")
+    helper.markSlotActive(3)
+    bridge.registerSubframe(3, 5511, "https://www.google.com/recaptcha/enterprise/anchor?k=test")
+    val bgShimCheck = helper.buildExtensionShimJs(ext, isBackground = true, slotIndex = -1)
+    assertTrue(bgShimCheck.contains("getActiveSlotIndex"))
+    assertTrue(bgShimCheck.contains("getAllFramesJson"))
+
+    // DNR removeRuleIds & getDynamicRulesJson
+    repo.updateDynamicDnrRules(
+      ext.id,
+      """{"removeRuleIds":[2],"addRules":[{"id":3,"action":{"type":"redirect","redirect":{"transform":{"queryTransform":{"addOrReplaceParams":[{"key":"hl","value":"en-US"}]}}}},"condition":{"regexFilter":"^https://auth\\.meta\\.com/.*","resourceTypes":["sub_frame"]}}]}""",
+    )
+    val dynamicArr = JSONArray(repo.getDynamicRulesJson(ext.id))
+    assertEquals(1, dynamicArr.length())
+    assertEquals(3, dynamicArr.getJSONObject(0).getInt("id"))
+    assertEquals(
+      "https://www.recaptcha.net/recaptcha/api2/anchor?hl=en",
+      repo.rewriteUrlForDnr("https://www.recaptcha.net/recaptcha/api2/anchor?hl=en", "sub_frame"),
+    )
+
+    // Shared storage.session across page bridge
+    bridge.storageSessionSet(ext.id, """{"captchaToken":"tok_999","attempt":2}""")
+    val sessRead = JSONObject(bridge.storageSessionGet(ext.id, """["captchaToken","attempt"]"""))
+    assertEquals("tok_999", sessRead.getString("captchaToken"))
+    assertEquals(2, sessRead.getInt("attempt"))
+    bridge.storageSessionRemove(ext.id, """["attempt"]""")
+    assertFalse(JSONObject(bridge.storageSessionGet(ext.id, "null")).has("attempt"))
+    bridge.storageSessionClear(ext.id)
+    assertEquals("{}", bridge.storageSessionGet(ext.id, "null"))
 
     repo.removeExtension(ext.id)
   }

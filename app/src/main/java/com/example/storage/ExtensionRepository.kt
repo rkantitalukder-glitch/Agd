@@ -301,19 +301,57 @@ class ExtensionRepository(private val context: Context) {
     val current = dynamicDnrRules[extId].orEmpty().toMutableList()
     val removeIds = opts.optJSONArray("removeRuleIds")
     if (removeIds != null && removeIds.length() > 0) {
-      // If rules are replaced, reset or prune; we keep simple regex-level parity when removing all
-      if (removeIds.length() >= current.size) {
-        current.clear()
+      val idSet = HashSet<Int>(removeIds.length())
+      for (i in 0 until removeIds.length()) {
+        idSet.add(removeIds.optInt(i, -1))
       }
+      current.removeAll { it.id in idSet }
     }
     val addRules = opts.optJSONArray("addRules")
     if (addRules != null) {
       for (i in 0 until addRules.length()) {
         val ruleObj = addRules.optJSONObject(i) ?: continue
-        parseSingleDnrRule(ruleObj)?.let { current.add(it) }
+        parseSingleDnrRule(ruleObj)?.let { newRule ->
+          if (newRule.id > 0) current.removeAll { it.id == newRule.id }
+          current.add(newRule)
+        }
       }
     }
     dynamicDnrRules[extId] = current
+  }
+
+  fun getDynamicRulesJson(extId: String): String {
+    val rules = dynamicDnrRules[extId].orEmpty()
+    val arr = JSONArray()
+    for (r in rules) {
+      val paramsArr = JSONArray()
+      for ((k, v) in r.queryParams) {
+        paramsArr.put(JSONObject().apply {
+          put("key", k)
+          put("value", v)
+        })
+      }
+      arr.put(
+        JSONObject().apply {
+          put("id", r.id)
+          put("action", JSONObject().apply {
+            put("type", "redirect")
+            put("redirect", JSONObject().apply {
+              put("transform", JSONObject().apply {
+                put("queryTransform", JSONObject().apply {
+                  put("addOrReplaceParams", paramsArr)
+                })
+              })
+            })
+          })
+          put("condition", JSONObject().apply {
+            put("regexFilter", r.regexFilter)
+            put("resourceTypes", JSONArray(r.resourceTypes))
+          })
+        }
+      )
+    }
+    return arr.toString()
   }
 
   fun readExtensionFile(ext: InstalledExtension, relativePath: String): String? {
@@ -594,7 +632,8 @@ class ExtensionRepository(private val context: Context) {
         ?: cond.optString("urlFilter").takeIf { it.isNotBlank() }?.let { urlFilterToRegex(it) }
         ?: return null
     val resourceTypes = jsonToList(cond.optJSONArray("resourceTypes"))
-    return DnrQueryRedirectRule(regexFilter, resourceTypes, qParams)
+    val ruleId = rule.optInt("id", 0)
+    return DnrQueryRedirectRule(regexFilter, resourceTypes, qParams, ruleId)
   }
 
   private fun urlFilterToRegex(filter: String): String {

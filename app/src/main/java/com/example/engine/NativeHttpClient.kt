@@ -9,9 +9,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 object NativeHttpClient {
   val client: OkHttpClient by lazy {
     OkHttpClient.Builder()
-      .connectTimeout(10, TimeUnit.SECONDS)
-      .readTimeout(12, TimeUnit.SECONDS)
-      .writeTimeout(10, TimeUnit.SECONDS)
+      .connectTimeout(15, TimeUnit.SECONDS)
+      .readTimeout(30, TimeUnit.SECONDS)
+      .writeTimeout(15, TimeUnit.SECONDS)
       .followRedirects(true)
       .followSslRedirects(true)
       .build()
@@ -33,10 +33,18 @@ object NativeHttpClient {
     bodyBytes: ByteArray? = null,
   ): FetchResponse {
     val builder = Request.Builder().url(url)
+    var hasUserAgent = false
     for ((k, v) in headers) {
       if (k.isNotBlank() && !k.equals("Accept-Encoding", ignoreCase = true) && !k.equals("Host", ignoreCase = true) && !k.equals("Content-Length", ignoreCase = true)) {
+        if (k.equals("User-Agent", ignoreCase = true)) hasUserAgent = true
         builder.header(k, v)
       }
+    }
+    if (!hasUserAgent) {
+      builder.header(
+        "User-Agent",
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+      )
     }
 
     val upper = method.uppercase()
